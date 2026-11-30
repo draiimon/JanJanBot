@@ -51,3 +51,7 @@ replit.nix
 .pythonlibs/
 attached_assets/
 
+
+.env
+.env.*
+*.backup-*
