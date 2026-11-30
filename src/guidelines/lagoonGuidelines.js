@@ -1,42 +1,85 @@
 const { Events } = require("discord.js");
 
 const GUIDELINES_CHANNEL_ID = "1576543054070943829";
-const RULES_MARKER = "**🌊 LAGOON — SERVER RULES**";
+
+const RULES_MARKER = "# 🌊 THE LAGOON";
+const VERIFY_MARKER = "🌊 READY TO UNLOCK FULL ACCESS?";
 
 const RULES_MESSAGE = [
-  RULES_MARKER,
+  "# 🌊 THE LAGOON",
   "",
-  "**18+ server only. No exceptions.** Verify with a mod to unlock NSFW channels. If you can't prove your age, you don't belong here.",
+  "**COMMUNITY GUIDELINES  ·  18+ ONLY**",
   "",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "",
-  "**1. Consent is non-negotiable.**",
-  "No means no. Do not pressure, beg, or guilt anyone for pics, vids, DMs, or sessions. Ask once, accept the answer. Anyone can withdraw consent anytime.",
-  "",
-  "**2. Own content only.**",
-  "Post photos and videos of yourself, or content you have documented permission to share. Leaks, stolen content, or posting someone else without their consent = instant ban.",
-  "",
-  "**3. Zero-tolerance content.**",
-  "Anything involving minors, non-consent, bestiality, gore, or illegal material = permanent ban and report to Discord. No appeals, no \"it was a joke.\"",
-  "",
-  "**4. Respect every body.**",
-  "All shapes, sizes, and colors welcome here. Body-shaming, harassment, slurs, or personal attacks = warning, then ban.",
-  "",
-  "**5. Right channel, right content.**",
-  "Read channel topics before posting. Keep NSFW content in NSFW channels only.",
-  "",
-  "**6. No selling or spam.**",
-  "No premium links, paid promos, server recruiting, or advertising without mod approval.",
-  "",
-  "**7. What happens in the Lagoon stays in the Lagoon.**",
-  "No screenshots, no reposting, no doxxing. Members share their bodies here on trust. Break that trust and you're gone.",
-  "",
-  "**8. Mod decisions are final.**",
-  "Three warnings = ban. Severe violations skip warnings. Use modmail to report anything uncomfortable. Reports stay anonymous.",
+  "*A sanctuary beneath the surface. Built on trust, respect, privacy, and consent.*",
   "",
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
   "",
-  "**Enjoy the waters. 🌊**",
+  "**I. THE FOUNDATION**",
+  "",
+  "**01 — CONSENT IS EVERYTHING**",
+  "Respect every boundary. Never pressure, manipulate, or guilt anyone into sharing pictures, videos, DMs, or participating in anything. No means no. Consent can be withdrawn at any time.",
+  "",
+  "**02 — CONTENT WITH PERMISSION**",
+  "Share only your own content or material you have explicit permission to distribute. Leaks, stolen content, and non-consensual sharing are strictly prohibited.",
+  "",
+  "**03 — ZERO TOLERANCE**",
+  "No minors, exploitation, non-consensual material, bestiality, gore, or illegal content. Serious violations result in an immediate permanent ban and may be reported to Discord.",
+  "",
+  "**04 — EVERY BODY BELONGS**",
+  "All shapes, sizes, and colors are welcome. Body-shaming, discrimination, slurs, harassment, and personal attacks have no place here.",
+  "",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "",
+  "**II. RESPECT THE WATERS**",
+  "",
+  "**05 — KNOW YOUR CHANNELS**",
+  "Read channel descriptions before posting. Keep content in its designated space. NSFW material belongs only in approved NSFW channels.",
+  "",
+  "**06 — NO UNAPPROVED PROMOTION**",
+  "No selling, paid promotions, recruiting, premium links, or advertising without moderator approval.",
+  "",
+  "**07 — PROTECT THE PRIVACY**",
+  "No screenshots, reposting, redistribution, or doxxing. What members share here must remain protected. Respect the trust placed in this community.",
+  "",
+  "**08 — RESPECT THE CREW**",
+  "Follow moderator instructions. Three warnings may result in a ban. Severe violations may skip warnings. Report uncomfortable situations through modmail; reports are handled discreetly.",
+  "",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "",
+  "**THE LAGOON IS BUILT ON TRUST.**",
+  "*Respect the tide. Protect the community.*",
+  "",
+  "**ENJOY THE WATERS. 🌊🐚**",
+].join("\n");
+
+const VERIFY_MESSAGE = [
+  VERIFY_MARKER,
+  "",
+  "**YOUR NEXT STEP · MEMBERSHIP ACCESS**",
+  "",
+  "*You've reached the shore. Now it's time to unlock the Lagoon.*",
+  "",
+  "Welcome! Complete the verification process to access the rest of our community.",
+  "",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "",
+  "**01 — OPEN YOUR TICKET**",
+  "Head over to <#1576543054070943831> and create a private verification ticket.",
+  "",
+  "**02 — FOLLOW THE PROCESS**",
+  "Our moderation team will guide you through the required age-verification steps. Please follow their instructions carefully.",
+  "",
+  "**03 — UNLOCK YOUR ACCESS**",
+  "Once your verification is approved, you'll receive your **Verified** role and gain access to the rest of the Lagoon.",
+  "",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "",
+  "**🔒 YOUR PRIVACY MATTERS**",
+  "Submit identification materials only through your designated private verification ticket. Never post personal documents or sensitive information in public channels or share them with unauthorized members.",
+  "",
+  "**THANK YOU FOR KEEPING THE LAGOON SAFE.**",
+  "",
+  "*We look forward to seeing you inside.* 🐚✨",
 ].join("\n");
 
 async function publishLagoonGuidelines(client) {
@@ -46,27 +89,40 @@ async function publishLagoonGuidelines(client) {
     throw new Error("Guidelines channel is unavailable or is not a text channel.");
   }
 
-  // Check recent messages first to prevent duplicate posts after restarts.
   const recentMessages = await channel.messages.fetch({ limit: 100 });
 
-  const alreadyPosted = recentMessages.some(
-    (message) =>
-      message.author?.id === client.user.id &&
-      message.content?.includes(RULES_MARKER),
-  );
+  const hasBotMessage = (marker) =>
+    recentMessages.some(
+      (message) =>
+        message.author?.id === client.user.id &&
+        message.content?.startsWith(marker),
+    );
 
-  if (alreadyPosted) {
-    console.log("[LAGOON-GUIDELINES] Existing rules message found. Skipping.");
-    return false;
+  let published = false;
+
+  if (!hasBotMessage(RULES_MARKER)) {
+    await channel.send({
+      content: RULES_MESSAGE,
+      allowedMentions: { parse: [] },
+    });
+    console.log("[LAGOON-GUIDELINES] Rules published.");
+    published = true;
+  } else {
+    console.log("[LAGOON-GUIDELINES] Rules already exist.");
   }
 
-  await channel.send({
-    content: RULES_MESSAGE,
-    allowedMentions: { parse: [] },
-  });
+  if (!hasBotMessage(VERIFY_MARKER)) {
+    await channel.send({
+      content: VERIFY_MESSAGE,
+      allowedMentions: { parse: [] },
+    });
+    console.log("[LAGOON-GUIDELINES] Verification announcement published.");
+    published = true;
+  } else {
+    console.log("[LAGOON-GUIDELINES] Verification announcement already exists.");
+  }
 
-  console.log("[LAGOON-GUIDELINES] Rules successfully published.");
-  return true;
+  return published;
 }
 
 function registerLagoonGuidelines(client) {
@@ -77,7 +133,7 @@ function registerLagoonGuidelines(client) {
     try {
       await publishLagoonGuidelines(client);
     } catch (err) {
-      console.error("[LAGOON-GUIDELINES] Failed:", err.message);
+      console.error("[LAGOON-GUIDELINES] Failed:", err);
     }
   });
 }
