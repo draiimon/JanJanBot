@@ -43,18 +43,60 @@ const MP4_LOOP_SEC = 3;
 const MP4_FRAME_COUNT = MP4_LOOP_SEC * MP4_RENDER_FPS;
 const OUT_PLAYBACK_FPS = 60;
 
-const COLORS = {
-  bg: '#0D4F56',
-  cyan: '#F5E6B8',
-  purple: '#7FD6DB',
-  pink: '#FFD98A',
-  green: '#2AA5AE',
-  white: '#FFF6DC',
-  muted: 'rgba(255,246,220,0.55)',
-  msg: 'rgba(255,246,220,0.75)',
+const LAGOON_GUILD_ID = '1576543052997075104';
+
+const THEMES = {
+  pg: {
+    colors: { bg: '#050510', cyan: '#00e6ff', purple: '#a000ff', pink: '#ff00c8', green: '#00ff99',
+              white: '#ffffff', muted: 'rgba(255,255,255,0.45)', msg: 'rgba(255,255,255,0.6)' },
+    c: (a) => `rgba(0,230,255,${a})`,
+    p: (a) => `rgba(160,0,255,${a})`,
+    gA: '#04041a', gBCard: '#060610', gBBanner: '#060614',
+    fbA: '#1a1a3e', fbB: '#2a0a4e',
+    dim1: 'rgba(255,255,255,0.3)', dim2: 'rgba(255,255,255,0.4)',
+    label: 'PLAY GROUND',
+    logos: ['pg-logo.png'],
+  },
+  lagoon: {
+    colors: { bg: '#0D4F56', cyan: '#F5E6B8', purple: '#7FD6DB', pink: '#FFD98A', green: '#2AA5AE',
+              white: '#FFF6DC', muted: 'rgba(255,246,220,0.55)', msg: 'rgba(255,246,220,0.75)' },
+    c: (a) => `rgba(245,230,184,${a})`,
+    p: (a) => `rgba(127,214,219,${a})`,
+    gA: '#1B7F88', gBCard: '#0D4F56', gBBanner: '#0D4F56',
+    fbA: '#0D4F56', fbB: '#1B7F88',
+    dim1: 'rgba(255,246,220,0.45)', dim2: 'rgba(255,246,220,0.55)',
+    label: 'LAGOON',
+    logos: ['lagoon-logo.gif', 'lagoon-logo.png', 'pg-logo.png'],
+  },
 };
 
+const COLORS = { ...THEMES.pg.colors };
 const PARTICLE_COLORS = [COLORS.cyan, COLORS.purple, COLORS.pink, COLORS.green];
+let T = { ...THEMES.pg, logo: path.join(__dirname, 'pg-logo.png') };
+
+function themeNameFor(opts = {}) {
+  if (String(opts.guildId || '') === LAGOON_GUILD_ID) return 'lagoon';
+  if (/lagoon/i.test(String(opts.serverName || ''))) return 'lagoon';
+  return 'pg';
+}
+
+function applyTheme(name) {
+  const th = THEMES[name] || THEMES.pg;
+  Object.assign(COLORS, th.colors);
+  PARTICLE_COLORS.splice(0, PARTICLE_COLORS.length, COLORS.cyan, COLORS.purple, COLORS.pink, COLORS.green);
+  const logo = th.logos.map((f) => path.join(__dirname, f)).find((f) => require('fs').existsSync(f))
+    || path.join(__dirname, 'pg-logo.png');
+  T = { ...th, logo };
+}
+
+let _themeLock = Promise.resolve();
+function themed(fn) {
+  return (opts = {}) => {
+    const run = _themeLock.then(() => { applyTheme(themeNameFor(opts)); return fn(opts); });
+    _themeLock = run.catch(() => {});
+    return run;
+  };
+}
 
 function hexPath(ctx, cx, cy, r) {
   ctx.beginPath();
@@ -111,29 +153,29 @@ function drawCardBackground(ctx) {
   ctx.fillRect(0, 0, W, CARD_H);
 
   const g1 = ctx.createRadialGradient(W * 0.2, CARD_H / 2, 0, W * 0.2, CARD_H / 2, CARD_H * 0.7);
-  g1.addColorStop(0, 'rgba(245,230,184,0.08)');
+  g1.addColorStop(0, T.c(0.08));
   g1.addColorStop(0.7, 'transparent');
   g1.addColorStop(1, 'transparent');
   ctx.fillStyle = g1;
   ctx.fillRect(0, 0, W, CARD_H);
 
   const g2 = ctx.createRadialGradient(W * 0.5, CARD_H / 2, 0, W * 0.5, CARD_H / 2, CARD_H * 0.7);
-  g2.addColorStop(0, 'rgba(127,214,219,0.12)');
+  g2.addColorStop(0, T.p(0.12));
   g2.addColorStop(0.7, 'transparent');
   g2.addColorStop(1, 'transparent');
   ctx.fillStyle = g2;
   ctx.fillRect(0, 0, W, CARD_H);
 
   const g3 = ctx.createLinearGradient(0, 0, W, CARD_H);
-  g3.addColorStop(0, '#1B7F88');
-  g3.addColorStop(1, '#0D4F56');
+  g3.addColorStop(0, T.gA);
+  g3.addColorStop(1, T.gBCard);
   ctx.fillStyle = g3;
   ctx.fillRect(0, 0, W, CARD_H);
 }
 
 function drawCorners(ctx) {
   ctx.save();
-  ctx.strokeStyle = 'rgba(245,230,184,0.4)';
+  ctx.strokeStyle = T.c(0.4);
   ctx.lineWidth = 1;
   const pad = 8;
   const len = 20;
@@ -230,7 +272,7 @@ function drawAvatar(ctx, avatarImg, cx, cy, r, t) {
   ctx.save();
   ctx.globalAlpha = pulseA;
   const glow = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r + 18);
-  glow.addColorStop(0, 'rgba(245,230,184,0.3)');
+  glow.addColorStop(0, T.c(0.3));
   glow.addColorStop(1, 'transparent');
   ctx.fillStyle = glow;
   ctx.beginPath();
@@ -249,15 +291,15 @@ function drawAvatar(ctx, avatarImg, cx, cy, r, t) {
     ctx.drawImage(avatarImg, cx - r, cy - r, r * 2, r * 2);
   } else {
     const fb = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    fb.addColorStop(0, '#0D4F56');
-    fb.addColorStop(1, '#1B7F88');
+    fb.addColorStop(0, T.fbA);
+    fb.addColorStop(1, T.fbB);
     ctx.fillStyle = fb;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
   ctx.restore();
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(245,230,184,0.3)';
+  ctx.strokeStyle = T.c(0.3);
   ctx.lineWidth = 2;
   ctx.stroke();
 }
@@ -342,7 +384,7 @@ function drawCardText(ctx, { username, serverName, t, mode, stayedFor, leaveTime
   ctx.fillStyle = COLORS.msg;
   if (isGoodbye) {
     ctx.fillText(stayedFor || '', textX, centerY + 66 + fm.dy, 420);
-    ctx.fillStyle = 'rgba(255,246,220,0.45)';
+    ctx.fillStyle = T.dim1;
     ctx.font = `400 18px "${rajdhani}", sans-serif`;
     ctx.fillText(leaveTime || '', textX, centerY + 94 + fm.dy);
   } else {
@@ -360,7 +402,7 @@ function drawHexBadge(ctx, memberCount, t) {
   ctx.save();
   ctx.globalAlpha = fh.opacity;
   hexPath(ctx, bx, by, br);
-  ctx.fillStyle = 'rgba(245,230,184,0.05)';
+  ctx.fillStyle = T.c(0.05);
   ctx.fill();
   const stroke = ctx.createLinearGradient(bx - br, by - br, bx + br, by + br);
   stroke.addColorStop(0, COLORS.cyan);
@@ -378,7 +420,7 @@ function drawHexBadge(ctx, memberCount, t) {
   ctx.textBaseline = 'middle';
   ctx.fillText(`#${Number(memberCount).toLocaleString()}`, bx, by - 6);
   ctx.font = `400 13px "${rajdhani}", sans-serif`;
-  ctx.fillStyle = 'rgba(255,246,220,0.55)';
+  ctx.fillStyle = T.dim2;
   ctx.fillText('member', bx, by + 16);
   ctx.textAlign = 'left';
   ctx.restore();
@@ -396,7 +438,7 @@ function drawPgLogo(ctx, logoImg, t) {
 
   // glow ring behind logo
   const glow = ctx.createRadialGradient(lx, ly, lr * 0.4, lx, ly, lr + 10);
-  glow.addColorStop(0, 'rgba(245,230,184,0.18)');
+  glow.addColorStop(0, T.c(0.18));
   glow.addColorStop(1, 'transparent');
   ctx.fillStyle = glow;
   ctx.beginPath();
@@ -436,7 +478,7 @@ function drawCardFrame(ctx, state, t) {
 
   ctx.save();
   roundRectPath(ctx, 0.5, 0.5, W - 1, CARD_H - 1, RADIUS);
-  ctx.strokeStyle = 'rgba(127,214,219,0.2)';
+  ctx.strokeStyle = T.p(0.2);
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
@@ -465,16 +507,11 @@ function paintFrame(ctx, state, t) {
   ctx.restore();
 }
 
-const LAGOON_LOGO_PATH = path.join(__dirname, 'lagoon-logo.png');
-const PG_LOGO_PATH = require('fs').existsSync(LAGOON_LOGO_PATH)
-  ? LAGOON_LOGO_PATH
-  : path.join(__dirname, 'pg-logo.png');
-
 async function buildWelcomeState({ avatarURL, username, serverName, memberCount, mode, stayedFor, leaveTime }) {
   await ensureWelcomeFonts();
   const [avatarImg, pgLogoImg] = await Promise.all([
     avatarURL ? loadImage(avatarURL).catch(() => null) : Promise.resolve(null),
-    loadImage(PG_LOGO_PATH).catch(() => null),
+    loadImage(T.logo).catch(() => null),
   ]);
   return {
     avatarImg,
@@ -566,20 +603,20 @@ function drawBannerBg(ctx, accentHex) {
   ctx.fillRect(0, 0, W, BANNER_H);
 
   const g1 = ctx.createRadialGradient(W * 0.15, BANNER_H / 2, 0, W * 0.15, BANNER_H / 2, BANNER_H * 1.1);
-  g1.addColorStop(0, 'rgba(245,230,184,0.10)');
+  g1.addColorStop(0, T.c(0.10));
   g1.addColorStop(1, 'transparent');
   ctx.fillStyle = g1;
   ctx.fillRect(0, 0, W, BANNER_H);
 
   const g2 = ctx.createRadialGradient(W * 0.55, BANNER_H / 2, 0, W * 0.55, BANNER_H / 2, BANNER_H * 1.2);
-  g2.addColorStop(0, 'rgba(127,214,219,0.14)');
+  g2.addColorStop(0, T.p(0.14));
   g2.addColorStop(1, 'transparent');
   ctx.fillStyle = g2;
   ctx.fillRect(0, 0, W, BANNER_H);
 
   const g3 = ctx.createLinearGradient(0, 0, W, BANNER_H);
-  g3.addColorStop(0, '#1B7F88');
-  g3.addColorStop(1, '#0D4F56');
+  g3.addColorStop(0, T.gA);
+  g3.addColorStop(1, T.gBBanner);
   ctx.fillStyle = g3;
   ctx.fillRect(0, 0, W, BANNER_H);
 }
@@ -606,7 +643,7 @@ function drawBannerBar(ctx, t) {
 
 function drawBannerCorners(ctx) {
   ctx.save();
-  ctx.strokeStyle = 'rgba(245,230,184,0.45)';
+  ctx.strokeStyle = T.c(0.45);
   ctx.lineWidth = 1.5;
   const pad = 10, len = 18;
   for (const [x, y, dx, dy] of [
@@ -655,7 +692,7 @@ function drawBannerContent(ctx, { title, subtitle, accentHex, pgLogoImg, t }) {
     ctx.save();
     ctx.globalAlpha = fl * 0.9;
     const glow = ctx.createRadialGradient(lx, ly, lr * 0.3, lx, ly, lr + 8);
-    glow.addColorStop(0, 'rgba(245,230,184,0.2)');
+    glow.addColorStop(0, T.c(0.2));
     glow.addColorStop(1, 'transparent');
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -701,7 +738,7 @@ function drawBannerContent(ctx, { title, subtitle, accentHex, pgLogoImg, t }) {
 
   ctx.font = `700 16px "${rajdhani}", sans-serif`;
   ctx.fillStyle = accent;
-  ctx.fillText('LAGOON', tagX + 12, cy - 46);
+  ctx.fillText(T.label, tagX + 12, cy - 46);
 
   // divider line
   ctx.globalAlpha = titleFade * 0.4;
@@ -763,7 +800,7 @@ function paintBannerFrame(ctx, state, t) {
   drawBannerBar(ctx, t);
   ctx.save();
   roundRectPath(ctx, 0.5, 0.5, W - 1, BANNER_H - 1, RADIUS);
-  ctx.strokeStyle = 'rgba(127,214,219,0.2)';
+  ctx.strokeStyle = T.p(0.2);
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
@@ -777,7 +814,7 @@ function paintBannerFrame(ctx, state, t) {
  */
 async function generateChannelBanner(opts) {
   await ensureWelcomeFonts();
-  const pgLogoImg = await loadImage(PG_LOGO_PATH).catch(() => null);
+  const pgLogoImg = await loadImage(T.logo).catch(() => null);
   const particles = Array.from({ length: 14 }, (_, i) => ({
     x: Math.random() * W,
     y0: BANNER_H * (0.5 + Math.random() * 0.45),
@@ -925,14 +962,14 @@ async function generateRoleMenuBannerGif({ sectionTitle = '', serverName = '' } 
 }
 
 module.exports = {
-  generateWelcomeAttachment,
-  generateWelcomeVideo,
-  generateWelcomePng,
-  generateWelcomeGif,
-  generateChannelBanner,
-  generateWelcomeImage: generateWelcomeGif,
-  generateWelcomeGifs: async (opts) => ({ cardGif: await generateWelcomeGif(opts) }),
-  generateRoleMenuBannerGif,
+  generateWelcomeAttachment: themed(generateWelcomeAttachment),
+  generateWelcomeVideo: themed(generateWelcomeVideo),
+  generateWelcomePng: themed(generateWelcomePng),
+  generateWelcomeGif: themed(generateWelcomeGif),
+  generateChannelBanner: themed(generateChannelBanner),
+  generateWelcomeImage: themed(generateWelcomeGif),
+  generateWelcomeGifs: themed(async (opts) => ({ cardGif: await generateWelcomeGif(opts) })),
+  generateRoleMenuBannerGif: themed(generateRoleMenuBannerGif),
   LOOP_SEC,
   ANIM_LOOP_MS: GIF_DELAY_MS,
   ANIM_LOOP_SEC,

@@ -9,7 +9,8 @@ const { generateWelcomeAttachment } = require('./welcomeCanvas');
 const { getServerDisplayName } = require('./welcomeFonts');
 
 const LOG_CONFIG_PATH = path.join(__dirname, '..', '..', 'data', 'member-log-config.json');
-const WEBHOOK_NAME = 'Lagoon Welcome';
+const LAGOON_GUILD_ID = '1576543052997075104';
+const webhookNameFor = (guild) => (guild.id === LAGOON_GUILD_ID ? 'Lagoon Welcome' : 'Yuma Welcome');
 
 /** Role given to every new member on join (unverified default role). */
 const DEFAULT_JOIN_ROLE_ID = '1426806943896309822';
@@ -34,14 +35,14 @@ async function getOrCreateWelcomeWebhook(channel) {
   if (!me || !channel.permissionsFor(me)?.has(PermissionFlagsBits.ManageWebhooks)) return null;
 
   const hooks = await channel.fetchWebhooks().catch(() => null);
-  let hook = hooks?.find((h) => h?.owner?.id === client.user.id && h.name === WEBHOOK_NAME);
+  let hook = hooks?.find((h) => h?.owner?.id === client.user.id && h.name === webhookNameFor(channel.guild));
   if (!hook) {
     const guildIcon = channel.guild.iconURL({ size: 512, extension: 'png', forceStatic: false }) || undefined;
     hook = await channel
       .createWebhook({
-        name: WEBHOOK_NAME,
+        name: webhookNameFor(channel.guild),
         avatar: guildIcon,
-        reason: 'Lagoon welcome (server identity)',
+        reason: 'Welcome (server identity)',
       })
       .catch(() => null);
   }
@@ -80,6 +81,7 @@ async function sendPlaygroundWelcome(member) {
     avatarURL,
     username,
     serverName: guild.name,
+    guildId: guild.id,
     memberCount: guild.memberCount,
   });
 
@@ -109,6 +111,7 @@ async function sendPlaygroundWelcome(member) {
 
 async function assignDefaultJoinRole(member) {
   if (!member?.guild || member.user?.bot) return false;
+  if (member.guild.id === LAGOON_GUILD_ID) return false;
   if (member.roles.cache.has(DEFAULT_JOIN_ROLE_ID)) return true;
 
   const role = await member.guild.roles.fetch(DEFAULT_JOIN_ROLE_ID).catch(() => null);
