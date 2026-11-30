@@ -20,6 +20,8 @@ const STAFF_ROLE_IDS = [
 
 const OPEN_BUTTON_ID = "nsfw_verify:create";
 const CLOSE_BUTTON_ID = "nsfw_verify:close";
+const CONFIRM_CLOSE_BUTTON_ID = "nsfw_verify:confirm_close";
+const CANCEL_CLOSE_BUTTON_ID = "nsfw_verify:cancel_close";
 const MEMBER_ROLE_ID = "1576543052997075108";
 
 const creatingTickets = new Set();
@@ -267,12 +269,48 @@ async function closeNsfwTicket(interaction) {
     return;
   }
 
-  await interaction.reply({
-    content: "Ticket closed. This channel will now be deleted.",
-    ephemeral: true,
-  });
+  if (interaction.customId === CLOSE_BUTTON_ID) {
+    const confirmRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(CONFIRM_CLOSE_BUTTON_ID)
+        .setLabel("Close Thread")
+        .setStyle(ButtonStyle.Danger),
+      new ButtonBuilder()
+        .setCustomId(CANCEL_CLOSE_BUTTON_ID)
+        .setLabel("Cancel")
+        .setStyle(ButtonStyle.Secondary)
+    );
 
-  await channel.delete(`NSFW ticket closed by ${interaction.user.tag}`);
+    await interaction.update({
+      content: "⚠️ **Are you sure you want to close this ticket?**",
+      components: [confirmRow],
+    });
+    return;
+  }
+
+  if (interaction.customId === CANCEL_CLOSE_BUTTON_ID) {
+    const closeRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(CLOSE_BUTTON_ID)
+        .setLabel("Close Ticket")
+        .setStyle(ButtonStyle.Danger)
+    );
+
+    await interaction.update({
+      content: "Ticket closure cancelled.",
+      components: [closeRow],
+    });
+    return;
+  }
+
+  if (interaction.customId === CONFIRM_CLOSE_BUTTON_ID) {
+    await interaction.reply({
+      content: "Ticket confirmed for closure. Deleting this channel...",
+      ephemeral: true,
+    });
+
+    await channel.delete(`NSFW ticket closed by ${interaction.user.tag}`);
+  }
 }
 
 async function ensureNsfwPanel(client) {
@@ -328,7 +366,11 @@ function registerNsfwTicketHandlers(client) {
     try {
       if (interaction.customId === OPEN_BUTTON_ID) {
         await createNsfwTicket(interaction);
-      } else if (interaction.customId === CLOSE_BUTTON_ID) {
+      } else if (
+        interaction.customId === CLOSE_BUTTON_ID ||
+        interaction.customId === CONFIRM_CLOSE_BUTTON_ID ||
+        interaction.customId === CANCEL_CLOSE_BUTTON_ID
+      ) {
         await closeNsfwTicket(interaction);
       }
     } catch (error) {

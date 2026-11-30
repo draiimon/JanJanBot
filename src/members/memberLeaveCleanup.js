@@ -6,10 +6,20 @@ const { toSmallCaps } = require('../roleMenu/smallCaps');
 const { isVerifyEmoji } = require('../verify/verifySystem');
 const { generateWelcomeAttachment } = require('../welcome/welcomeCanvas');
 
-const LEAVE_LOG_CHANNEL_ID = '1506595785574187039';
+const PLAYGROUND_GUILD_LOG_CHANNEL_ID = '1506595785574187039';
+const LAGOON_GUILD_ID = '1576543052997075104';
+const LAGOON_LOG_CHANNEL_ID = '1576543054335189094';
 
-function getLeaveLogChannelId() {
-  return LEAVE_LOG_CHANNEL_ID;
+function getLeaveLogChannelId(guildId) {
+  return String(guildId) === LAGOON_GUILD_ID
+    ? LAGOON_LOG_CHANNEL_ID
+    : PLAYGROUND_GUILD_LOG_CHANNEL_ID;
+}
+
+function getLeaveWebhookName(guildId) {
+  return String(guildId) === LAGOON_GUILD_ID
+    ? 'LAGOON Logs'
+    : 'PLAYGROUND Logs';
 }
 
 function formatDuration(ms) {
@@ -34,7 +44,8 @@ function getPhilippinesTime() {
 }
 
 async function prepareLogChannel(guild, clientUser) {
-  const channelId = getLeaveLogChannelId();
+  const channelId = getLeaveLogChannelId(guild.id);
+  const webhookName = getLeaveWebhookName(guild.id);
   const [channel, me] = await Promise.all([
     guild.channels.fetch(channelId).catch(() => null),
     guild.members.me ? Promise.resolve(guild.members.me) : guild.members.fetchMe().catch(() => null),
@@ -43,10 +54,10 @@ async function prepareLogChannel(guild, clientUser) {
   const canManageWebhooks = channel.permissionsFor(me)?.has(PermissionFlagsBits.ManageWebhooks);
   if (!canManageWebhooks || !channel.fetchWebhooks) return { channel, hook: null };
   const hooks = await channel.fetchWebhooks().catch(() => null);
-  let hook = hooks?.find((h) => h?.owner?.id === clientUser.id && h.name === 'PLAYGROUND Logs');
+  let hook = hooks?.find((h) => h?.owner?.id === clientUser.id && h.name === webhookName);
   if (!hook) {
     const guildIcon = guild.iconURL({ size: 512, extension: 'png', forceStatic: false }) || undefined;
-    hook = await channel.createWebhook({ name: 'PLAYGROUND Logs', avatar: guildIcon, reason: 'Leave log webhook identity' }).catch(() => null);
+    hook = await channel.createWebhook({ name: webhookName, avatar: guildIcon, reason: 'Leave log webhook identity' }).catch(() => null);
   }
   return { channel, hook };
 }
@@ -67,6 +78,7 @@ async function sendLeaveLog(member, result, prepared) {
   let gifFile = null;
   try {
     const { buffer, filename } = await generateWelcomeAttachment({
+      guildId: guild.id,
       avatarURL: user.displayAvatarURL({ size: 512, extension: 'png', forceStatic: true }),
       username: user.displayName || user.username,
       serverName: guild.name,

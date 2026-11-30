@@ -304,19 +304,22 @@ function drawAvatar(ctx, avatarImg, cx, cy, r, t) {
   ctx.stroke();
 }
 
-function drawCardText(ctx, { username, serverName, t, mode, stayedFor, leaveTime }) {
+function drawCardText(ctx, { username, serverName, t, mode, stayedFor, leaveTime, stateDetailText }) {
   const isGoodbye = mode === 'goodbye';
+  const isModeration = mode === 'timeout' || mode === 'ban';
   const textX = 200;
   const orbitron = getOrbitronFont();
   const rajdhani = getRajdhaniFont();
   const uiFont = getFontFamily();
   const centerY = CARD_H / 2;
 
-  const accentColor  = isGoodbye ? COLORS.pink   : COLORS.cyan;
-  const labelColor   = isGoodbye ? '#ff6b6b'      : COLORS.purple;
-  const prefixColor  = isGoodbye ? COLORS.pink    : COLORS.cyan;
-  const labelText    = isGoodbye ? 'FAREWELL'     : 'NEW MEMBER';
-  const actionPrefix = isGoodbye ? 'Left '        : 'Joined ';
+  const accentColor  = isGoodbye ? COLORS.pink : COLORS.cyan;
+  const labelColor   = isGoodbye ? '#ff6b6b' : isModeration ? COLORS.cyan : COLORS.purple;
+  const prefixColor  = isGoodbye ? COLORS.pink : COLORS.cyan;
+  const labelText    = isGoodbye ? 'FAREWELL'
+    : mode === 'timeout' ? 'TIMEOUT ISSUED'
+    : mode === 'ban' ? 'MEMBER BANNED' : 'NEW MEMBER';
+  const actionPrefix = isGoodbye ? 'Left ' : 'Joined ';
   const subText      = isGoodbye
     ? 'Thank you for being part of our community. You will be missed.'
     : 'Glad to have you here. Jump into the channels and get involved!';
@@ -367,6 +370,10 @@ function drawCardText(ctx, { username, serverName, t, mode, stayedFor, leaveTime
     ctx.font = `500 26px "${rajdhani}", sans-serif`;
     ctx.fillStyle = COLORS.muted;
     ctx.fillText('has left the server.', textX, centerY + 30 + fj.dy);
+  } else if (isModeration) {
+    ctx.font = `600 27px "${rajdhani}", sans-serif`;
+    ctx.fillStyle = COLORS.muted;
+    ctx.fillText(mode === 'timeout' ? 'was timed out' : 'was banned', textX, centerY + 30 + fj.dy);
   } else {
     ctx.font = `500 28px "${rajdhani}", sans-serif`;
     ctx.fillStyle = COLORS.muted;
@@ -384,6 +391,11 @@ function drawCardText(ctx, { username, serverName, t, mode, stayedFor, leaveTime
   ctx.fillStyle = COLORS.msg;
   if (isGoodbye) {
     ctx.fillText(stayedFor || '', textX, centerY + 66 + fm.dy, 420);
+    ctx.fillStyle = T.dim1;
+    ctx.font = `400 18px "${rajdhani}", sans-serif`;
+    ctx.fillText(leaveTime || '', textX, centerY + 94 + fm.dy);
+  } else if (isModeration) {
+    ctx.fillText(stateDetailText || '', textX, centerY + 66 + fm.dy, 420);
     ctx.fillStyle = T.dim1;
     ctx.font = `400 18px "${rajdhani}", sans-serif`;
     ctx.fillText(leaveTime || '', textX, centerY + 94 + fm.dy);
@@ -491,6 +503,7 @@ function drawCardFrame(ctx, state, t) {
     mode: state.mode,
     stayedFor: state.stayedFor,
     leaveTime: state.leaveTime,
+    stateDetailText: state.stateDetailText,
   });
   drawPgLogo(ctx, state.pgLogoImg, t);
   drawHexBadge(ctx, state.memberCount, t);
@@ -507,7 +520,7 @@ function paintFrame(ctx, state, t) {
   ctx.restore();
 }
 
-async function buildWelcomeState({ avatarURL, username, serverName, memberCount, mode, stayedFor, leaveTime }) {
+async function buildWelcomeState({ avatarURL, username, serverName, memberCount, mode, stayedFor, leaveTime, detailText }) {
   await ensureWelcomeFonts();
   const [avatarImg, pgLogoImg] = await Promise.all([
     avatarURL ? loadImage(avatarURL).catch(() => null) : Promise.resolve(null),
@@ -523,6 +536,7 @@ async function buildWelcomeState({ avatarURL, username, serverName, memberCount,
     mode: mode || 'welcome',
     stayedFor: stayedFor || '',
     leaveTime: leaveTime || '',
+    stateDetailText: detailText || '',
   };
 }
 
@@ -590,6 +604,18 @@ async function generateWelcomeAttachment(opts) {
   const buffer = await generateWelcomeGif(opts);
   const filename = opts.mode === 'goodbye' ? 'goodbye.gif' : 'welcome.gif';
   return { buffer, filename, format: 'gif' };
+}
+
+async function generateLagoonModerationAttachment(opts) {
+  if (!['timeout', 'ban'].includes(opts.mode)) {
+    throw new Error('Unsupported Lagoon moderation card mode.');
+  }
+  const buffer = await generateWelcomeGif(opts);
+  return {
+    buffer,
+    filename: opts.mode === 'ban' ? 'lagoon-ban.gif' : 'lagoon-timeout.gif',
+    format: 'gif',
+  };
 }
 
 // ─── Channel Banner ───────────────────────────────────────────────────────────
@@ -963,6 +989,7 @@ async function generateRoleMenuBannerGif({ sectionTitle = '', serverName = '' } 
 
 module.exports = {
   generateWelcomeAttachment: themed(generateWelcomeAttachment),
+  generateLagoonModerationAttachment: themed(generateLagoonModerationAttachment),
   generateWelcomeVideo: themed(generateWelcomeVideo),
   generateWelcomePng: themed(generateWelcomePng),
   generateWelcomeGif: themed(generateWelcomeGif),

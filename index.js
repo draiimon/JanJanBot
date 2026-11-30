@@ -246,6 +246,9 @@ const {
     registerNsfwTicketHandlers,
     postNsfwPanel,
   } = require("./src/tickets/nsfwVerificationTickets");
+  const {
+    registerLagoonModerationHandlers,
+  } = require("./src/members/lagoonModeration");
 
   const client = new Client({
     intents: [
@@ -255,6 +258,7 @@ const {
       GatewayIntentBits.DirectMessages,
       GatewayIntentBits.GuildPresences,
       GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildModeration,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.GuildMessageReactions,
       GatewayIntentBits.GuildInvites,
@@ -279,6 +283,7 @@ const {
   registerPurgeCommand(client);
   registerVerificationTicketHandlers(client);
   registerNsfwTicketHandlers(client);
+  registerLagoonModerationHandlers(client);
   client.once(Events.ClientReady, () => {
     registerRoleMenuHandlers(client);
     console.log('[ROLE-MENU] Ready — buttons add/remove roles; reactions add/remove roles.');
@@ -2764,6 +2769,10 @@ CONVERSATIONAL STYLE (bad boy energy stays, but talk like a real person, not a s
    * selfMute: true  → shows 🔇 mute icon (bot unmutes only while TTS is playing)
    */
   function setVoiceSelfState(guildId, { selfMute, selfDeaf }) {
+    if (guildId === "1576543052997075104") {
+      selfMute = false;
+      selfDeaf = false;
+    }
     const state = savedVoiceStates.get(guildId);
     if (!state) return;
     const guild = client.guilds.cache.get(guildId);
@@ -2784,12 +2793,13 @@ CONVERSATIONAL STYLE (bad boy energy stays, but talk like a real person, not a s
       `[VOICE 24/7] Joining channel ${channelId} in guild ${guildId}`,
     );
 
+    const isLagoonVoice = guildId === "1576543052997075104";
     const connection = joinVoiceChannel({
       channelId,
       guildId,
       adapterCreator,
-      selfDeaf: true, // fake deafen — shows 🎧 but Discord still sends audio to bot
-      selfMute: true, // fake mute  — shows 🔇 but we unmute right before TTS plays
+      selfDeaf: !isLagoonVoice,
+      selfMute: !isLagoonVoice,
     });
 
     // Watchdog: fires 30s after the last time we STARTED a connection attempt.
