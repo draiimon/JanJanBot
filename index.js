@@ -149,6 +149,7 @@ const {
   const {
     registerCommandChannelEnforcer,
   } = require("./src/members/commandChannelEnforcer");
+  const { registerPurgeCommand } = require("./src/members/purgeCommand");
   const {
     startVerifyReminderScheduler,
   } = require("./src/verify/verifyReminder");
@@ -275,6 +276,7 @@ const {
   registerInviteCounterHandlers(client);
   registerMediaOnlyChannelHandlers(client);
   registerCommandChannelEnforcer(client);
+  registerPurgeCommand(client);
   registerVerificationTicketHandlers(client);
   registerNsfwTicketHandlers(client);
   client.once(Events.ClientReady, () => {
