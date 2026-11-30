@@ -256,7 +256,7 @@ const {
       GatewayIntentBits.GuildMembers,
       GatewayIntentBits.GuildVoiceStates,
       GatewayIntentBits.GuildMessageReactions,
-      // GatewayIntentBits.GuildInvites, // invite counter disabled
+      GatewayIntentBits.GuildInvites,
     ],
     partials: [
       Partials.Channel,
