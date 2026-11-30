@@ -5,6 +5,7 @@ const {
   ChannelType,
   EmbedBuilder,
   Events,
+  MessageFlags,
   PermissionFlagsBits,
 } = require("discord.js");
 
@@ -78,10 +79,11 @@ async function createNsfwTicket(interaction) {
 
   if (!guild || guild.id !== GUILD_ID) return;
 
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral }).catch(() => {});
+
   if (creatingTickets.has(userId)) {
-    await interaction.reply({
+    await interaction.editReply({
       content: "Your ticket is already being created. Please wait.",
-      ephemeral: true,
     });
     return;
   }
@@ -99,10 +101,9 @@ async function createNsfwTicket(interaction) {
     );
 
     if (existing) {
-      await interaction.reply({
+      await interaction.editReply({
         content: `You already have an open ticket: <#${existing.id}>`,
-        ephemeral: true,
-      });
+        });
       return;
     }
 
@@ -113,10 +114,9 @@ async function createNsfwTicket(interaction) {
     );
 
     if (staffRoles.length === 0) {
-      await interaction.reply({
+      await interaction.editReply({
         content: "Ticket creation is temporarily unavailable. Please contact an administrator.",
-        ephemeral: true,
-      });
+        });
       console.error("[NSFW-TICKETS] None of the configured staff roles exist.");
       return;
     }
@@ -218,18 +218,16 @@ async function createNsfwTicket(interaction) {
       },
     });
 
-    await interaction.reply({
+    await interaction.editReply({
       content: `Your private verification ticket has been created: <#${channel.id}>`,
-      ephemeral: true,
     });
   } catch (error) {
     console.error("[NSFW-TICKETS] Creation error:", error);
 
-    if (!interaction.replied && !interaction.deferred) {
-      await interaction.reply({
+    if (true) {
+      await interaction.editReply({
         content: "Unable to create your ticket right now. Please contact an administrator.",
-        ephemeral: true,
-      }).catch(() => {});
+        }).catch(() => {});
     }
   } finally {
     creatingTickets.delete(userId);
