@@ -2989,7 +2989,7 @@ CONVERSATIONAL STYLE (bad boy energy stays, but talk like a real person, not a s
         statusCode: meta.status,
       }));
     });
-    await setBotCustomStatus("Miss ko na siya");
+    await setBotCustomStatus(process.env.BOT_CUSTOM_STATUS?.trim() || "Miss ko na siya");
     startScheduledGreetings();
 
     // Permission diagnostics for priority auto-chat channels
