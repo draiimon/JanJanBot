@@ -101,6 +101,7 @@ async function getLogWebhook(guild, clientUser) {
     console.warn(`[INVITES] Bot lacks View/Send permission in ${CHANNEL_ID}`);
     return { channel: null, hook: null };
   }
+  if (cfg.theme === 'lagoon') return { channel, hook: null }; // Lagoon: bot posts directly
   if (!perms.has(PermissionFlagsBits.ManageWebhooks)) {
     console.warn(`[INVITES] Bot lacks ManageWebhooks — invite webhook posting is disabled`);
     return { channel, hook: null };
@@ -184,6 +185,15 @@ async function postViaWebhook(guild, clientUser, embed, banner) {
       return true;
     } catch (err) {
       console.warn('[INVITES] Webhook send failed:', err.message);
+      return false;
+    }
+  }
+  if (cfgFor(guild.id).theme === 'lagoon') {
+    try {
+      await channel.send(payload);
+      return true;
+    } catch (err) {
+      console.warn('[INVITES] Bot send failed:', err.message);
       return false;
     }
   }
