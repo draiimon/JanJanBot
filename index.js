@@ -135,6 +135,9 @@ const {
     registerPlaygroundWelcomeHandlers,
   } = require("./src/welcome/playgroundWelcome");
   const {
+    registerLagoonGuidelines,
+  } = require("./src/guidelines/lagoonGuidelines");
+  const {
     registerSapphireBlockHandlers,
   } = require("./src/members/sapphireBlock");
   const {
@@ -267,6 +270,7 @@ const {
   registerIntroHandlers(client);
   registerMemberLeaveCleanupHandlers(client);
   registerPlaygroundWelcomeHandlers(client);
+  registerLagoonGuidelines(client);
   registerSapphireBlockHandlers(client);
   registerInviteCounterHandlers(client);
   registerMediaOnlyChannelHandlers(client);
