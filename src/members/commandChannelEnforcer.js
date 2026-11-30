@@ -11,6 +11,7 @@
 const { Events, PermissionFlagsBits } = require('discord.js');
 
 /** Only allowed channel for bot commands. */
+const PLAYGROUND_GUILD_ID = '1426746102903738431';
 const ALLOWED_BOT_COMMAND_CHANNEL = '1426765614252298332';
 const NOTICE_TTL_MS = 8_000;
 
@@ -51,7 +52,7 @@ function registerCommandChannelEnforcer(client) {
 
   client.on(Events.MessageCreate, async (message) => {
     try {
-      if (!message.guild) return;
+      if (!message.guild || message.guild.id !== PLAYGROUND_GUILD_ID) return;
       if (message.channel.id === ALLOWED_BOT_COMMAND_CHANNEL) return; // allowed here
       if (message.channel?.isThread?.()) return; // threads exempt
 
