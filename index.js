@@ -282,7 +282,7 @@ const {
   registerCommandChannelEnforcer(client);
   registerPurgeCommand(client);
   registerVerificationTicketHandlers(client);
-  registerNsfwTicketHandlers(client);
+
   registerLagoonModerationHandlers(client);
   client.once(Events.ClientReady, () => {
     registerRoleMenuHandlers(client);
@@ -506,6 +506,17 @@ CONVERSATIONAL STYLE (bad boy energy stays, but talk like a real person, not a s
   } finally {
     dbClient?.release();
   }
+
+  if (runtimeState.database.connected) {
+    try {
+      await registerNsfwTicketHandlers(client, pool);
+    } catch (error) {
+      console.error("[NSFW-TICKETS] Database-backed ticket system could not start:", error.message);
+    }
+  } else {
+    console.error("[NSFW-TICKETS] Ticket expiration requires the database; handlers were not registered.");
+  }
+
   // Provider state is shared with the STT key-rotation path.
   const groqState = { currentKeyIndex: 0, invalidIndices: new Set() };
   const invalidGroqKeyIndices = groqState.invalidIndices;
@@ -4623,8 +4634,10 @@ IMPORTANT:
 
           if (!isOwner && !isAdmin) return; // Silent ignore for non-admins
 
-          const targetId = args.shift();
-          const customMessage = args.join(" ").trim();
+          const chatMatch = rawContent.match(/^j!chat\s+(\S+)\s+([\s\S]*)$/i);
+          const targetId = chatMatch?.[1] || null;
+          // Keep the original body untouched: Markdown, newlines, spacing and mentions.
+          const customMessage = chatMatch?.[2] ?? "";
 
           // Delete the command message for stealth
           await message.delete().catch(() => {});

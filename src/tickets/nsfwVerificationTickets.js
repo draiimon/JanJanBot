@@ -25,6 +25,8 @@ const CANCEL_CLOSE_BUTTON_ID = "nsfw_verify:cancel_close";
 const MEMBER_ROLE_ID = "1576543052997075108";
 
 const creatingTickets = new Set();
+const TICKET_INACTIVITY_MS = 24 * 60 * 60 * 1000;
+let expirationPollRunning = false;
 
 function buildPanelEmbed() {
   return new EmbedBuilder()
@@ -75,7 +77,7 @@ async function postNsfwPanel(message) {
   await message.reply(`NSFW verification panel posted in <#${PANEL_CHANNEL_ID}>.`);
 }
 
-async function createNsfwTicket(interaction) {
+async function createNsfwTicket(interaction, pool) {
   const guild = interaction.guild;
   const userId = interaction.user.id;
 
@@ -182,14 +184,30 @@ async function createNsfwTicket(interaction) {
       })),
     ];
 
+    const createdAt = new Date();
+    const reminderAt = new Date(createdAt.getTime() + TICKET_INACTIVITY_MS);
+
     const channel = await guild.channels.create({
       name: `nsfw-${username || userId.slice(-6)}`,
       type: ChannelType.GuildText,
       parent: panelChannel?.parentId || undefined,
-      topic: `nsfw-ticket-owner:${userId} | opened:${new Date().toISOString()}`,
+      topic: `nsfw-ticket-owner:${userId} | opened:${createdAt.toISOString()}`,
       permissionOverwrites,
       reason: `NSFW age verification ticket for ${interaction.user.tag}`,
     });
+
+    try {
+      await pool.query(
+        `INSERT INTO nsfw_ticket_expirations
+          (channel_id, owner_id, guild_id, created_at, reminder_at, status)
+         VALUES ($1, $2, $3, $4, $5, 'awaiting_requirements')
+         ON CONFLICT (channel_id) DO NOTHING`,
+        [channel.id, userId, guild.id, createdAt, reminderAt],
+      );
+    } catch (dbError) {
+      await channel.delete("Could not register ticket expiration").catch(() => {});
+      throw dbError;
+    }
 
     const staffMentions = staffRoles.map((id) => `<@&${id}>`).join(" ");
 
@@ -201,7 +219,11 @@ async function createNsfwTicket(interaction) {
         "Your private verification ticket has been created.\n\n" +
         "**Please wait for an authorized staff member to provide instructions.**\n\n" +
         "For your privacy, do not post your ID number or unnecessary personal information. Only present your ID through a method explicitly approved by the authorized staff. Do not allow anyone outside the listed verification staff to access it."
-      );
+      )
+      .addFields({
+        name: "Inactivity timer",
+        value: "The 24-hour countdown starts when staff sends your verification requirements.",
+      });
 
     const closeRow = new ActionRowBuilder().addComponents(
       new ButtonBuilder()
@@ -355,9 +377,234 @@ async function ensureNsfwPanel(client) {
   }
 }
 
-function registerNsfwTicketHandlers(client) {
+
+async function pollTicketExpirations(client, pool) {
+  if (expirationPollRunning) return;
+  expirationPollRunning = true;
+
+  try {
+    // First stage: issue the inactivity reminder and begin the 24-hour grace period.
+    const dueTickets = await pool.query(
+      `SELECT channel_id, owner_id
+       FROM nsfw_ticket_expirations
+       WHERE status = 'active' AND reminder_at <= NOW()`,
+    );
+
+    for (const ticket of dueTickets.rows) {
+      const claimed = await pool.query(
+        `UPDATE nsfw_ticket_expirations
+         SET status = 'reminded',
+             grace_expires_at = NOW() + INTERVAL '24 hours',
+             updated_at = NOW()
+         WHERE channel_id = $1 AND status = 'active'
+         RETURNING grace_expires_at`,
+        [ticket.channel_id],
+      );
+
+      if (!claimed.rowCount) continue;
+
+      const channel = await client.channels.fetch(ticket.channel_id).catch(() => null);
+      if (!channel || !channel.isTextBased() || !channel.send) {
+        await pool.query(
+          `UPDATE nsfw_ticket_expirations
+           SET status = 'closed', updated_at = NOW()
+           WHERE channel_id = $1 AND status = 'reminded'`,
+          [ticket.channel_id],
+        );
+        continue;
+      }
+
+      const graceDeadline = Math.floor(
+        new Date(claimed.rows[0].grace_expires_at).getTime() / 1000,
+      );
+
+      try {
+        await channel.send({
+          content:
+            `<@${ticket.owner_id}> Your ticket will be deleted if you do not submit the required verification documents within the next 24 hours. ` +
+            `Please upload the required verification documents here to keep your ticket open.\n\n` +
+            `Grace period ends <t:${graceDeadline}:R>.`,
+          allowedMentions: { users: [ticket.owner_id] },
+        });
+      } catch (error) {
+        // Retry the reminder on the next poll if Discord could not deliver it.
+        await pool.query(
+          `UPDATE nsfw_ticket_expirations
+           SET status = 'active', grace_expires_at = NULL, updated_at = NOW()
+           WHERE channel_id = $1 AND status = 'reminded'`,
+          [ticket.channel_id],
+        );
+        console.warn("[NSFW-TICKETS] Reminder send failed:", error.message);
+      }
+    }
+
+    // Second stage: atomically claim tickets whose grace period has ended.
+    const expired = await pool.query(
+      `UPDATE nsfw_ticket_expirations
+       SET status = 'expiring', updated_at = NOW()
+       WHERE (status = 'reminded' AND grace_expires_at <= NOW())
+          OR status = 'expiring'
+       RETURNING channel_id, owner_id, guild_id`,
+    );
+
+    for (const ticket of expired.rows) {
+      const channel = await client.channels.fetch(ticket.channel_id).catch(() => null);
+
+      if (!channel) {
+        await pool.query(
+          `UPDATE nsfw_ticket_expirations
+           SET status = 'closed', updated_at = NOW()
+           WHERE channel_id = $1 AND status = 'expiring'`,
+          [ticket.channel_id],
+        );
+        continue;
+      }
+
+      const ticketName = channel.name || ticket.channel_id;
+
+      try {
+        await channel.delete("NSFW ticket expired after no verification submission");
+      } catch (error) {
+        // Keep it retryable. Never log an expiration unless deletion succeeds.
+        await pool.query(
+          `UPDATE nsfw_ticket_expirations
+           SET status = 'reminded', updated_at = NOW()
+           WHERE channel_id = $1 AND status = 'expiring'`,
+          [ticket.channel_id],
+        );
+        console.warn("[NSFW-TICKETS] Ticket deletion failed; will retry:", error.message);
+        continue;
+      }
+
+      await pool.query(
+        `UPDATE nsfw_ticket_expirations
+         SET status = 'expired', updated_at = NOW()
+         WHERE channel_id = $1 AND status = 'expiring'`,
+        [ticket.channel_id],
+      );
+
+      const guild = await client.guilds.fetch(ticket.guild_id).catch(() => null);
+      const logChannel = guild
+        ? await guild.channels.fetch("1576543054335189094").catch(() => null)
+        : null;
+
+      if (logChannel?.isTextBased() && logChannel.send) {
+        const logEmbed = new EmbedBuilder()
+          .setColor(0x2AA5AE)
+          .setTitle("⏰ NSFW TICKET EXPIRED")
+          .setDescription("This ticket was automatically deleted due to inactivity.")
+          .addFields(
+            { name: "Ticket", value: `#${ticketName}\n${ticket.channel_id}`, inline: true },
+            { name: "Ticket Owner", value: `<@${ticket.owner_id}>`, inline: true },
+            { name: "Reason", value: "Required verification documents were not submitted within 24 hours after the reminder." },
+            { name: "Status", value: "Automatically deleted", inline: true },
+          )
+          .setTimestamp()
+          .setFooter({ text: "Lagoon • NSFW Verification" });
+
+        await logChannel.send({
+          embeds: [logEmbed],
+          allowedMentions: { users: [ticket.owner_id] },
+        }).catch((error) => {
+          console.warn("[NSFW-TICKETS] Expiration log failed:", error.message);
+        });
+      }
+
+      console.log(`[NSFW-TICKETS] Expired ticket ${ticket.channel_id}`);
+    }
+  } catch (error) {
+    console.error("[NSFW-TICKETS] Expiration worker error:", error.message);
+  } finally {
+    expirationPollRunning = false;
+  }
+}
+
+async function registerNsfwTicketHandlers(client, pool) {
   if (client._nsfwTicketHandlersRegistered) return;
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS nsfw_ticket_expirations (
+      channel_id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      guild_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL,
+      reminder_at TIMESTAMPTZ NOT NULL,
+      grace_expires_at TIMESTAMPTZ,
+      status TEXT NOT NULL DEFAULT 'active',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   client._nsfwTicketHandlersRegistered = true;
+
+  client.on(Events.MessageCreate, async (message) => {
+    if (!message.guild || message.guild.id !== GUILD_ID || message.author.bot) return;
+
+    try {
+      const isStaff =
+        STAFF_ROLE_IDS.some((id) => message.member?.roles?.cache?.has(id)) ||
+        message.member?.permissions?.has(PermissionFlagsBits.Administrator);
+
+      // First staff instruction starts the owner's 24-hour submission window.
+      if (isStaff) {
+        const started = await pool.query(
+          `UPDATE nsfw_ticket_expirations
+           SET status = 'active',
+               reminder_at = NOW() + INTERVAL '24 hours',
+               updated_at = NOW()
+           WHERE channel_id = $1 AND status = 'awaiting_requirements'
+           RETURNING channel_id`,
+          [message.channel.id],
+        );
+
+        if (started.rowCount) {
+          console.log(
+            `[NSFW-TICKETS] Requirements issued in ${message.channel.id}; 24-hour countdown started.`,
+          );
+        }
+        return;
+      }
+
+      // Only the ticket owner can complete the requirement by uploading an image or PDF.
+      const validSubmission = [...message.attachments.values()].some((file) => {
+        const type = file.contentType || "";
+        const name = (file.name || "").toLowerCase();
+        return type.startsWith("image/") ||
+          type === "application/pdf" ||
+          /\.(jpg|jpeg|png|webp|pdf)$/i.test(name);
+      });
+
+      if (!validSubmission) return;
+
+      const result = await pool.query(
+        `UPDATE nsfw_ticket_expirations
+         SET status = 'submitted', updated_at = NOW()
+         WHERE channel_id = $1
+           AND owner_id = $2
+           AND status IN ('active', 'reminded')
+         RETURNING channel_id`,
+        [message.channel.id, message.author.id],
+      );
+
+      if (result.rowCount) {
+        console.log(
+          `[NSFW-TICKETS] Verification document received for ${message.channel.id}; expiration cancelled.`,
+        );
+      }
+    } catch (error) {
+      console.error("[NSFW-TICKETS] Requirements tracking failed:", error.message);
+    }
+  });
+
+  client.on(Events.ChannelDelete, async (channel) => {
+    if (channel.guild?.id !== GUILD_ID) return;
+    await pool.query(
+      `UPDATE nsfw_ticket_expirations
+       SET status = 'closed', updated_at = NOW()
+       WHERE channel_id = $1 AND status IN ('awaiting_requirements', 'active', 'reminded')`,
+      [channel.id],
+    ).catch(() => {});
+  });
 
   client.on(Events.InteractionCreate, async (interaction) => {
     if (!interaction.isButton()) return;
@@ -365,7 +612,7 @@ function registerNsfwTicketHandlers(client) {
 
     try {
       if (interaction.customId === OPEN_BUTTON_ID) {
-        await createNsfwTicket(interaction);
+        await createNsfwTicket(interaction, pool);
       } else if (
         interaction.customId === CLOSE_BUTTON_ID ||
         interaction.customId === CONFIRM_CLOSE_BUTTON_ID ||
@@ -383,6 +630,13 @@ function registerNsfwTicketHandlers(client) {
   } else {
     client.once(Events.ClientReady, () => ensureNsfwPanel(client));
   }
+
+  const poll = () => pollTicketExpirations(client, pool);
+  if (client.isReady()) poll();
+  else client.once(Events.ClientReady, poll);
+
+  const expirationTimer = setInterval(poll, 60 * 1000);
+  expirationTimer.unref?.();
 
   console.log("[NSFW-TICKETS] Handlers registered.");
 }

@@ -307,9 +307,9 @@ function registerInviteCounterHandlers(client) {
     await postViaWebhook(guild, client.user, buildInviteDeletedEmbed(snapshot, invite.code, guild.id), buildBanner('deleted', guild.id));
   });
 
-  client.on(Events.GuildMemberAdd, async (member) => {
-    if (member.user.bot) return;
+  const lagoonJoinQueues = new Map();
 
+  const processMemberJoin = async (member, strictAttribution = false) => {
     let invitesNow;
     try {
       invitesNow = await member.guild.invites.fetch();
@@ -320,28 +320,28 @@ function registerInviteCounterHandlers(client) {
     }
 
     const cache = getGuildCache(member.guild.id);
-    let usedInvite = null;
+    const increasedInvites = [];
 
     for (const invite of invitesNow.values()) {
-      const prev = cache.get(invite.code);
-      if (!prev) {
-        if (invite.uses > 0) {
-          usedInvite = invite;
-          break;
-        }
-        continue;
-      }
-      if (invite.uses > prev.uses) {
-        usedInvite = invite;
-        break;
+      const previous = cache.get(invite.code);
+      const previousUses = previous?.uses ?? 0;
+
+      if (invite.uses > previousUses) {
+        increasedInvites.push(invite);
       }
     }
 
-    // Refresh cache with new counts
+    // Always refresh the snapshot, even when attribution is ambiguous.
     cache.clear();
     for (const invite of invitesNow.values()) {
       cache.set(invite.code, inviteSnapshot(invite));
     }
+
+    // Lagoon only: attribute a join only when exactly one invite increased.
+    // PlayGround retains its original first-match behavior.
+    const usedInvite = strictAttribution
+      ? (increasedInvites.length === 1 ? increasedInvites[0] : null)
+      : (increasedInvites[0] || null);
 
     if (usedInvite) {
       await postViaWebhook(
@@ -353,6 +353,25 @@ function registerInviteCounterHandlers(client) {
     } else {
       await postViaWebhook(member.guild, client.user, buildUnknownJoinEmbed(member), buildBanner('joined', member.guild.id));
     }
+  };
+
+  client.on(Events.GuildMemberAdd, async (member) => {
+    if (member.user.bot) return;
+
+    if (String(member.guild.id) !== LAGOON_GUILD_ID) {
+      await processMemberJoin(member, false);
+      return;
+    }
+
+    // Serialize Lagoon joins so simultaneous member events cannot consume the same cache snapshot.
+    const guildId = member.guild.id;
+    const previous = lagoonJoinQueues.get(guildId) || Promise.resolve();
+    const current = previous.then(
+      () => processMemberJoin(member, true),
+      () => processMemberJoin(member, true),
+    );
+    lagoonJoinQueues.set(guildId, current.catch(() => {}));
+    await current;
   });
 
   console.log(`[INVITES] Invite counter handlers registered (PlayGround ${PG_CONFIG.channelId}, Lagoon ${LAGOON_CONFIG.channelId})`);
