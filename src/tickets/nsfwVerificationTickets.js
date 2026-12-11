@@ -48,6 +48,17 @@ async function updateTicketTimerEmbed(channel, messageId, value) {
   await original.edit({ embeds: [embed] });
 }
 
+function formatCountdown(totalSeconds) {
+  const remaining = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(remaining / 3600);
+  const minutes = Math.floor((remaining % 3600) / 60);
+  const seconds = remaining % 60;
+
+  return [hours, minutes, seconds]
+    .map((value) => String(value).padStart(2, "0"))
+    .join(":");
+}
+
 function buildPanelEmbed() {
   return new EmbedBuilder()
     .setColor(0xD6A04A)
@@ -554,6 +565,70 @@ async function pollTicketExpirations(client, pool) {
   }
 }
 
+let countdownPollRunning = false;
+
+async function pollTicketCountdowns(client, pool) {
+  if (countdownPollRunning) return;
+  countdownPollRunning = true;
+
+  try {
+    const result = await pool.query(
+      `SELECT
+         channel_id,
+         intro_message_id,
+         status,
+         EXTRACT(EPOCH FROM (
+           CASE
+             WHEN status = 'reminded' THEN grace_expires_at
+             ELSE reminder_at
+           END
+         )) AS deadline_epoch
+       FROM nsfw_ticket_expirations
+       WHERE status IN ('active', 'reminded')
+         AND intro_message_id IS NOT NULL
+         AND (
+           (status = 'active' AND reminder_at IS NOT NULL)
+           OR
+           (status = 'reminded' AND grace_expires_at IS NOT NULL)
+         )`,
+    );
+
+    for (const ticket of result.rows) {
+      const deadline = Math.floor(Number(ticket.deadline_epoch));
+      if (!Number.isFinite(deadline)) continue;
+
+      const remaining = deadline - Math.floor(Date.now() / 1000);
+      const countdown = formatCountdown(remaining);
+
+      const channel = await client.channels
+        .fetch(ticket.channel_id)
+        .catch(() => null);
+
+      if (!channel?.isTextBased?.()) continue;
+
+      const timerLabel =
+        ticket.status === "reminded"
+          ? "Grace period remaining"
+          : "Time remaining";
+
+      await updateTicketTimerEmbed(
+        channel,
+        ticket.intro_message_id,
+        `**${timerLabel}:** \`${countdown}\`\n**Deadline:** <t:${deadline}:F>`,
+      ).catch((error) => {
+        console.warn(
+          `[NSFW-TICKETS] Live countdown update failed for ${ticket.channel_id}:`,
+          error.message,
+        );
+      });
+    }
+  } catch (error) {
+    console.error("[NSFW-TICKETS] Countdown poll error:", error.message);
+  } finally {
+    countdownPollRunning = false;
+  }
+}
+
 async function registerNsfwTicketHandlers(client, pool) {
   if (client._nsfwTicketHandlersRegistered) return;
 
@@ -695,8 +770,15 @@ async function registerNsfwTicketHandlers(client, pool) {
   if (client.isReady()) poll();
   else client.once(Events.ClientReady, poll);
 
-  const expirationTimer = setInterval(poll, 60 * 1000);
+  const expirationTimer = setInterval(poll, 10 * 1000);
   expirationTimer.unref?.();
+
+  const countdownPoll = () => pollTicketCountdowns(client, pool);
+  if (client.isReady()) countdownPoll();
+  else client.once(Events.ClientReady, countdownPoll);
+
+  const countdownTimer = setInterval(countdownPoll, 10 * 1000);
+  countdownTimer.unref?.();
 
   console.log("[NSFW-TICKETS] Handlers registered.");
 }
