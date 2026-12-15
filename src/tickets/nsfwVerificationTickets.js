@@ -589,7 +589,26 @@ async function registerNsfwTicketHandlers(client) {
   console.log("[NSFW-TICKETS] PostgreSQL-free handlers registered.");
 }
 
+// Close-only handler: keeps Close buttons on messages originally posted by this bot working.
+function registerNsfwCloseOnlyHandlers(client) {
+  if (client._nsfwCloseOnlyRegistered) return;
+  client._nsfwCloseOnlyRegistered = true;
+
+  client.on(Events.InteractionCreate, async (interaction) => {
+    if (!interaction.isButton() || interaction.guildId !== GUILD_ID) return;
+    if (![CLOSE_BUTTON_ID, CONFIRM_CLOSE_BUTTON_ID, CANCEL_CLOSE_BUTTON_ID].includes(interaction.customId)) return;
+    try {
+      await closeNsfwTicket(interaction);
+    } catch (error) {
+      console.error("[NSFW-TICKETS] Legacy close error:", error.message);
+    }
+  });
+
+  console.log("[NSFW-TICKETS] Legacy close-button handler registered.");
+}
+
 module.exports = {
   registerNsfwTicketHandlers,
+  registerNsfwCloseOnlyHandlers,
   postNsfwPanel,
 };

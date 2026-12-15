@@ -244,6 +244,7 @@ const {
   } = require("./src/tickets/verificationTicketSystem");
   const {
     registerNsfwTicketHandlers,
+    registerNsfwCloseOnlyHandlers,
     postNsfwPanel,
   } = require("./src/tickets/nsfwVerificationTickets");
   const {
@@ -509,7 +510,7 @@ CONVERSATIONAL STYLE (bad boy energy stays, but talk like a real person, not a s
 
   // NSFW tickets now run in the standalone Lagoon NSFW Ticket bot.
   // Disabled here to avoid double handling of nsfw_verify:* buttons.
-  console.log("[NSFW-TICKETS] Disabled in JanJanBot (handled by standalone bot).");
+  registerNsfwCloseOnlyHandlers(client);
 
   // Provider state is shared with the STT key-rotation path.
   const groqState = { currentKeyIndex: 0, invalidIndices: new Set() };
