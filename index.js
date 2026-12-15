@@ -507,15 +507,9 @@ CONVERSATIONAL STYLE (bad boy energy stays, but talk like a real person, not a s
     dbClient?.release();
   }
 
-  if (runtimeState.database.connected) {
-    try {
-      await registerNsfwTicketHandlers(client, pool);
-    } catch (error) {
-      console.error("[NSFW-TICKETS] Database-backed ticket system could not start:", error.message);
-    }
-  } else {
-    console.error("[NSFW-TICKETS] Ticket expiration requires the database; handlers were not registered.");
-  }
+  // NSFW tickets now run in the standalone Lagoon NSFW Ticket bot.
+  // Disabled here to avoid double handling of nsfw_verify:* buttons.
+  console.log("[NSFW-TICKETS] Disabled in JanJanBot (handled by standalone bot).");
 
   // Provider state is shared with the STT key-rotation path.
   const groqState = { currentKeyIndex: 0, invalidIndices: new Set() };
