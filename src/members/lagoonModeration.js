@@ -11,9 +11,7 @@ const {
 const LAGOON_GUILD_ID = "1576543052997075104";
 const LAGOON_LOG_CHANNEL_ID = "1576543054335189094";
 const VERIFIED_ROLE_ID = "1576543053009653894";
-const TIMEOUT_MS = 5 * 60 * 1000;
 
-const BLOCKED_WORDS = /\b(?:nigga|faggot|aids)\b/i;
 
 async function sendLagoonLog(guild, user, mode, detailText) {
   try {
@@ -71,34 +69,6 @@ async function findAuditEntry(guild, type, targetId) {
 function registerLagoonModerationHandlers(client) {
   if (client._lagoonModerationRegistered) return;
   client._lagoonModerationRegistered = true;
-
-  // Exact whole-word matches only. Does not delete the message.
-  client.on(Events.MessageCreate, async (message) => {
-    if (
-      !message.guild ||
-      message.guild.id !== LAGOON_GUILD_ID ||
-      message.author.bot ||
-      !BLOCKED_WORDS.test(message.content || "")
-    ) {
-      return;
-    }
-
-    if (!message.member?.moderatable) {
-      console.warn(
-        `[LAGOON-MODERATION] Could not timeout ${message.author.id}; member is not moderatable.`,
-      );
-      return;
-    }
-
-    try {
-      await message.member.timeout(
-        TIMEOUT_MS,
-        "Automatic Lagoon moderation: prohibited word detected",
-      );
-    } catch (error) {
-      console.error("[LAGOON-MODERATION] Automatic timeout failed:", error);
-    }
-  });
 
   // Logs new timeouts and privately welcomes newly verified Lagoon members.
   client.on(Events.GuildMemberUpdate, async (oldMember, newMember) => {
